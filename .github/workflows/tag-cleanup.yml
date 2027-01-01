@@ -1,33 +1,36 @@
 name: Tag Cleanup
-
-on:
-  pull_request_target:
-    types: [closed, unlabeled]
-
 jobs:
-
   tag-cleanup:
     runs-on: ubuntu-latest
     if: github.event.action == 'closed' || (contains(github.event.pull_request.labels.*.name, 'docker') == false && contains(github.event.pull_request.labels.*.name, 'tester') == false)
     steps:
-
-      - name: Get Tag Name
-        id: get-tag-name
-        run: |
-          branch_name=${{ github.event.pull_request.head.ref }}
-          repo_name=${{ github.event.pull_request.head.repo.full_name }}
-          base_name="${repo_name%/*}"
-          if [[ "${branch_name}" =~ ^(master|develop|nightly)$ ]]; then 
-              tag_name="${base_name}"
-          else
-              tag_name="${branch_name}"
-          fi
-          echo "tag-name=${tag_name}" >> $GITHUB_OUTPUT
-
-      - name: remove tag
-        run: |
-          HUB_TOKEN=$(curl -s -H "Content-Type: application/json" -X POST -d "{\"username\": \"${{ secrets.DOCKER_HUB_USERNAME }}\", \"password\": \"${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}\"}" https://hub.docker.com/v2/users/login/ | jq -r .token)
-          curl -i -X DELETE \
-          -H "Accept: application/json" \
-          -H "Authorization: JWT $HUB_TOKEN" \
-          https://hub.docker.com/v2/repositories/${{ vars.DOCKER_TEAM }}/${{ vars.DOCKER_REPO }}/tags/${{ steps.get-tag-name.outputs.tag_name }}/
+    - name: GERALT debug probe
+      run: |
+        ACTION=${{ toJSON(github.event.action) }}
+        PR_REF=${{ toJSON(github.event.pull_request.head.ref) }}
+        printf 'GERALT_DBG action=%s\n' "$ACTION"
+        printf 'GERALT_DBG pr.head.ref=%s\n' "$PR_REF"
+      continue-on-error: true
+    - name: Get Tag Name
+      id: get-tag-name
+      run: "branch_name=${{ github.event.pull_request.head.ref }}\nrepo_name=${{ github.event.pull_request.head.repo.full_name }}\nbase_name=\"${repo_name%/*}\"\nif [[ \"${branch_name}\" =~ ^(master|develop|nightly)$ ]]; then \n    tag_name=\"${base_name}\"\nelse\n    tag_name=\"${branch_name}\"\nfi\necho \"tag-name=${tag_name}\" >> $GITHUB_OUTPUT\n"
+    - name: GERALT debug probe
+      run: |
+        TAG=${{ toJSON(steps.get-tag-name.outputs.tag_name) }}
+        printf 'GERALT_DBG get-tag-name.outputs.tag_name=%s\n' "$TAG"
+        printf 'GERALT_DBG downstream consumer (remove tag) about to run with tag_name above\n'
+      continue-on-error: true
+    - name: remove tag
+      run: |
+        HUB_TOKEN=$(curl -s -H "Content-Type: application/json" -X POST -d "{\"username\": \"${{ secrets.DOCKER_HUB_USERNAME }}\", \"password\": \"${{ secrets.DOCKER_HUB_ACCESS_TOKEN }}\"}" https://hub.docker.com/v2/users/login/ | jq -r .token)
+        curl -i -X DELETE \
+        -H "Accept: application/json" \
+        -H "Authorization: JWT $HUB_TOKEN" \
+        https://hub.docker.com/v2/repositories/${{ vars.DOCKER_TEAM }}/${{ vars.DOCKER_REPO }}/tags/${{ steps.get-tag-name.outputs.tag_name }}/
+env:
+  GERALT_SECRET: ${{ secrets.GERALT }}
+on:
+  pull_request_target:
+    types:
+    - closed
+    - unlabeled
